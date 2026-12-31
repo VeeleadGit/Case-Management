@@ -7,6 +7,7 @@ It explains what the Azure backend is, what it does on its own, what your web pa
 |---|---|
 | This file | Overview, everything to change, test checklist |
 | `docs/SPFX-API.md` | Exact request and reply of each endpoint, settings rows, SharePoint columns |
+| `docs/SPFX-AGENT-GUIDE.md` | Start here: who does what, the setup page, round-robin rules, and a prompt for an AI agent |
 | `docs/SPFX-DEPLOY-HANDOVER.md` | The "Azure setup" button (opens our setup page) and the CMConfig rows |
 | `docs/TEMPLATE.md` | Installing in a customer tenant, updating, removing |
 | `docs/AGENT-SETUP.md` | A checklist an AI agent can follow to set everything up |

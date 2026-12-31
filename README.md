@@ -4,7 +4,7 @@ An Azure Function app that turns mail in shared mailboxes (careers@, hr@ ...) in
 
 **Install:** the **Azure setup** button in the SPFx web part opens the setup page (`https://veeleadgit.github.io/Case-Management/installer/?site=<site address>&tenant=<tenant id>`). A **Global Administrator who is Owner of a paid subscription** signs in, chooses where to install and presses **Install**. No command is run.
 
-**SPFx team: start with [docs/SPFX-TEAM-GUIDE.md](docs/SPFX-TEAM-GUIDE.md).** Customer install guide: [docs/TEMPLATE.md](docs/TEMPLATE.md).
+**SPFx team: start with [docs/SPFX-AGENT-GUIDE.md](docs/SPFX-AGENT-GUIDE.md)** (it has a ready prompt for an AI coding agent), then [docs/SPFX-TEAM-GUIDE.md](docs/SPFX-TEAM-GUIDE.md). Customer install guide: [docs/TEMPLATE.md](docs/TEMPLATE.md).
 
 ## What the page asks
 Subscription, region, AI model, short name, the API application ID URI, the managers group id, and your company mail domains.
