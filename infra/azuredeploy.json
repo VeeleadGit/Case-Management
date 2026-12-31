@@ -5,7 +5,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.49.2.45890",
-      "templateHash": "2377491821316221509"
+      "templateHash": "3682283809181227508"
     }
   },
   "parameters": {
@@ -166,23 +166,23 @@
   "variables": {
     "$fxv#0": {
       "repo": "VeeleadGit/Case-Management",
-      "tag": "v1.0.0"
+      "tag": "v1.0.1"
     },
     "$fxv#1": {
       "repo": "VeeleadGit/Case-Management",
-      "tag": "v1.0.0"
+      "tag": "v1.0.1"
     },
     "$fxv#2": {
       "repo": "VeeleadGit/Case-Management",
-      "tag": "v1.0.0"
+      "tag": "v1.0.1"
     },
     "$fxv#3": {
       "repo": "VeeleadGit/Case-Management",
-      "tag": "v1.0.0"
+      "tag": "v1.0.1"
     },
     "$fxv#4": {
       "repo": "VeeleadGit/Case-Management",
-      "tag": "v1.0.0"
+      "tag": "v1.0.1"
     },
     "suffix": "[take(uniqueString(resourceGroup().id), 6)]",
     "names": {

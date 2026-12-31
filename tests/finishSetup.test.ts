@@ -58,6 +58,20 @@ describe("finishSetup", () => {
     expect(done.stage).toBe("done");
   });
 
+  it("still saves when only the by-hand mail access step is not done yet", async () => {
+    runSetupCheck.mockResolvedValue({
+      ready: true,
+      checks: [
+        { name: "AI model", ok: true, detail: "ok" },
+        { name: "Mail access (Exchange scope)", ok: false, required: false, detail: "not yet" },
+      ],
+    });
+    const result = await finishSetup(new Date("2026-01-01T00:00:00Z"));
+    expect(result).toEqual({ done: true, alreadyDone: false });
+    const titles = graphRequest.mock.calls.map((c) => (c[2] as { body: { fields: { Title: string } } }).body.fields.Title);
+    expect(titles).toEqual(["AzureBackend", "azureSetup"]);
+  });
+
   it("saves nothing when a check fails", async () => {
     runSetupCheck.mockResolvedValue({ ready: false, checks: [{ name: "AI model", ok: false, detail: "no" }] });
     const result = await finishSetup();

@@ -423,7 +423,7 @@ async function waitUntilReady(outputs) {
       const keys = await arm("POST", `${outputs.functionAppResourceId}/host/default/listkeys?api-version=2024-04-01`);
       const res = await fetch(outputs.setupCheckUrl, { headers: { "x-functions-key": keys.functionKeys.default } });
       const check = await res.json();
-      open = check.checks.filter((c) => !c.ok).map((c) => `${c.name}: ${c.detail}`).join(" ");
+      open = check.checks.filter((c) => !c.ok && c.required !== false).map((c) => `${c.name}: ${c.detail}`).join(" ");
       if (check.ready) {
         const setup = (await readRow("azureSetup")).value;
         if (setup.stage === "done" && setup.functionAppName === outputs.functionAppName) return;

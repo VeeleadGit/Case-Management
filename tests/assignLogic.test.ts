@@ -268,9 +268,9 @@ describe("hidden cases", () => {
 });
 
 describe("allow-list (test switch)", () => {
-  const list = [agent(1, { name: "Dhanush R" }), agent(2, { name: "Petchi P" }), agent(3, { name: "Manoj A" }), agent(4, { name: "Other" })];
+  const list = [agent(1, { name: "Alex Rivera" }), agent(2, { name: "Sam Patel" }), agent(3, { name: "Jo Adams" }), agent(4, { name: "Other" })];
   it("keeps only the people named, by name (any case) or by user id", () => {
-    expect(restrictAgents(list, ["dhanush r", " Petchi P", "3"]).map((a) => a.userId)).toEqual([1, 2, 3]);
+    expect(restrictAgents(list, ["alex rivera", " Sam Patel", "3"]).map((a) => a.userId)).toEqual([1, 2, 3]);
   });
   it("no allow-list changes nothing; a list that matches nobody means nobody", () => {
     expect(restrictAgents(list, null)).toHaveLength(4);

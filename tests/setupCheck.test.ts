@@ -70,4 +70,20 @@ describe("runSetupCheck", () => {
     expect(r.ready).toBe(true);
     expect(probe).not.toHaveBeenCalled();
   });
+
+  it("still finishes the setup when a switched-on mailbox cannot be read yet (Exchange access is done by hand afterwards)", async () => {
+    probe.mockResolvedValue("denied");
+    const r = await runSetupCheck();
+    const mail = r.checks.find((c) => c.name === "Mail access (Exchange scope)");
+    expect(mail?.ok).toBe(false);
+    expect(mail?.required).toBe(false);
+    expect(r.ready).toBe(true);
+  });
+
+  it("is still not ready when a required part fails, even if mail access also fails", async () => {
+    probe.mockResolvedValue("denied");
+    chat.mockRejectedValue(new Error("no model"));
+    const r = await runSetupCheck();
+    expect(r.ready).toBe(false);
+  });
 });

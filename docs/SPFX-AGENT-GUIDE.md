@@ -1,6 +1,6 @@
 # Case management: guide for the SPFx team and their AI agent
 
-Version `v1.0.0`. This guide says what the SPFx web part must do to install and use the Azure backend, what the customer's admins must do by hand, and
+Version `v1.0.1`. This guide says what the SPFx web part must do to install and use the Azure backend, what the customer's admins must do by hand, and
 gives a ready prompt for an AI coding agent. The details of every API call are in [SPFX-API.md](SPFX-API.md); the button code is in
 [SPFX-DEPLOY-HANDOVER.md](SPFX-DEPLOY-HANDOVER.md).
 

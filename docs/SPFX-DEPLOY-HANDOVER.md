@@ -1,6 +1,6 @@
 # SPFx handover: the Azure setup button
 
-Version `v1.0.0`. The customer installs the backend from an **Azure setup** button in the web part. The button opens our setup
+Version `v1.0.1`. The customer installs the backend from an **Azure setup** button in the web part. The button opens our setup
 page in a pop-up. When the install works, the backend writes its address and key into the `CMConfig` list and SPFx reads
 them from there. SPFx makes no Azure calls and needs no extra permissions in its package.
 

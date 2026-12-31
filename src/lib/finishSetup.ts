@@ -153,7 +153,7 @@ export async function finishSetup(now = new Date()): Promise<FinishResult> {
 
   const base = await runSetupCheck();
   const checks = [...base.checks, ...(await checkSchema())];
-  if (!checks.every((c) => c.ok) || !configList) {
+  if (!checks.every((c) => c.ok || c.required === false) || !configList) {
     if (!configList) {
       checks.push({ name: "Config list", ok: false, detail: `The list ${cfg.CONFIG_LIST_NAME} was not found on the site. The front-end team creates it.` });
     }

@@ -10,6 +10,8 @@ export interface SetupCheckItem {
   name: string;
   ok: boolean;
   detail: string;
+  /** false = reported, but does not stop the setup (a step that is done by hand after the install). */
+  required?: boolean;
 }
 
 const PLACEHOLDER_KEY = "pending-install";
@@ -77,12 +79,16 @@ export async function runSetupCheck(): Promise<{ ready: boolean; checks: SetupCh
     const first = rows[0];
     if (control.ok && first) {
       checks.push(
-        await check("Mail access (Exchange scope)", async () => {
-          if ((await probeMailboxAccess(first.email)) !== "ok") {
-            throw new GraphError(403, "denied", "");
-          }
-          return "The function can read a switched-on mailbox.";
-        })
+        // Exchange access is given by an admin after the install (docs/TEMPLATE.md), so this must not stop the setup.
+        {
+          ...(await check("Mail access (Exchange scope)", async () => {
+            if ((await probeMailboxAccess(first.email)) !== "ok") {
+              throw new GraphError(403, "denied", "");
+            }
+            return "The function can read a switched-on mailbox.";
+          })),
+          required: false,
+        }
       );
     }
   }
@@ -107,5 +113,5 @@ export async function runSetupCheck(): Promise<{ ready: boolean; checks: SetupCh
     })
   );
 
-  return { ready: checks.every((c) => c.ok), checks };
+  return { ready: checks.every((c) => c.ok || c.required === false), checks };
 }
