@@ -7,7 +7,7 @@ It explains what the Azure backend is, what it does on its own, what your web pa
 |---|---|
 | This file | Overview, everything to change, test checklist |
 | `docs/SPFX-API.md` | Exact request and reply of each endpoint, settings rows, SharePoint columns |
-| `docs/SPFX-DEPLOY-HANDOVER.md` | The "Azure setup" button (opens the Azure portal form) and the CMConfig rows |
+| `docs/SPFX-DEPLOY-HANDOVER.md` | The "Azure setup" button (opens our setup page) and the CMConfig rows |
 | `docs/TEMPLATE.md` | Installing in a customer tenant, updating, removing |
 | `docs/AGENT-SETUP.md` | A checklist an AI agent can follow to set everything up |
 
@@ -17,7 +17,7 @@ An Azure Function app replaces the old Power Automate flow. It watches the share
 
 Mail access is limited to the mailboxes in one Exchange group. The backend has no tenant-wide mail permission.
 
-## 2. The 12 functions
+## 2. The 13 functions
 
 **5 HTTP endpoints**
 
@@ -29,7 +29,7 @@ Mail access is limited to the mailboxes in one Exchange group. The backend has n
 | SetupCheck | `GET /api/setup/check` | Admins, the web part (with the setup key) | Plain-language readiness report |
 | GraphWebhook | `POST /api/graph-webhook` | Microsoft Graph only | Receives "new mail" notifications. **Never call it** |
 
-**4 timers (run by themselves)**
+**5 timers (run by themselves)**
 
 | Function | Every | Purpose |
 |---|---|---|
@@ -37,6 +37,7 @@ Mail access is limited to the mailboxes in one Exchange group. The backend has n
 | AutoMerge | 3 minutes | Merge or suggest merging duplicate cases |
 | RenewSubscriptions | daily, 03:00 | Keep the mail subscriptions alive |
 | RecheckPendingAccess | 15 minutes | Re-check mailboxes still waiting for Exchange access |
+| FinishSetup | 2 minutes | After an install: tests everything and, only if all pass, writes the connection rows into CMConfig |
 
 **3 queue workers (chained after new mail)**
 
@@ -54,7 +55,7 @@ Mail access is limited to the mailboxes in one Exchange group. The backend has n
 4. **Read these columns from SharePoint instead of computing them:** `AISummary`, `Category`, `Priority`, `DraftReply`, `AssignedTo`, `AssignmentStatus`. The backend fills them.
 5. **Create the SharePoint lists and columns** listed in `docs/SPFX-API.md` section 8. The backend never creates lists. Create all control-list columns yourself.
 6. **Sending mail and presence** are done by the web part with delegated Graph (`Mail.Send`, `Mail.Send.Shared`, `Mail.ReadWrite.Shared`, `Presence.Read.All`, `User.ReadBasic.All`, `User.Read`). These permissions are already on the API app registration. A person can send as a shared mailbox only if they have Send As; mailbox-access gives it.
-7. **Add the "Azure setup" button** using `docs/SPFX-DEPLOY-HANDOVER.md`. It opens the Azure portal form. After the install the app saves its address and key in the new list `CMConfig` (`AzureBackend`, then `azureSetup` with `stage: done` last). Read that list; do not use CMSettings for this.
+7. **Add the "Azure setup" button** using `docs/SPFX-DEPLOY-HANDOVER.md`. It opens our setup page in a pop-up. After the install the app saves its address and key in the new list `CMConfig` (`AzureBackend`, then `azureSetup` with `stage: done` last). Read that list; do not use CMSettings for this.
 8. **Show errors from `message`.** Every error body is `{ ok: false, message }` and never has technical detail. Use the HTTP status for logic.
 
 ## 4. Settings you can change from the web part (`CMSettings`)
@@ -83,7 +84,7 @@ Per mailbox, the control row has `IsPaused` (nothing is assigned or merged while
 
 Azure, created by the template in a new resource group: Function App (Flex Consumption, Node 24, system-assigned identity), Storage account, Application Insights and Log Analytics, Azure OpenAI account with one model deployment, role assignment for the AI model, optional failure alert.
 
-Granted by the Azure setup button (admin signs in): Graph `Sites.Selected` and one site grant with role `write` on the Cases site, and Exchange `Exchange.ManageAsApp`.
+Granted by the setup page (admin signs in): Graph `Sites.Selected` and one site grant with role `write` on the Cases site, and Exchange `Exchange.ManageAsApp`.
 
 Done once by admins, by script (see `scripts/admin/`): `E1` API app registration and managers group, `G2` Exchange scope for the mail-allowed group, `G5` Exchange role for mailbox access and the case agents group.
 
@@ -102,7 +103,7 @@ Mail permission lives only in Exchange, limited to the scope group. `Mail.Read` 
 
 ## 8. Not yet verified (tell us what you see)
 
-- Opening the portal form from the web part, and installs in more than one customer tenant.
+- Opening the setup page from the web part, and installs in more than one customer tenant.
 - Exchange accepting Full Access, Send As and group changes under the scoped roles.
 - Models other than the default (gpt-4.1-mini).
 - Send on Behalf: not built; ask if you need it.

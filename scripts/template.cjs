@@ -19,6 +19,10 @@ const editJson = (file, change) => {
   fs.writeFileSync(file, JSON.stringify(json, null, 2) + "\n");
 };
 editJson("infra/release.json", (r) => Object.assign(r, { repo, tag }));
+editJson("installer/installer.config.json", (c) => Object.assign(c, {
+  templateVersion: tag,
+  templateUrl: `https://raw.githubusercontent.com/${repo}/${tag}/infra/azuredeploy.json`,
+}));
 execFileSync("az", ["bicep", "build", "--file", "infra/main.bicep", "--outfile", "infra/azuredeploy.json"], { stdio: "inherit", shell: true });
 
 // Keep the links in the README and the docs in step.
@@ -31,7 +35,6 @@ for (const file of ["README.md", ...fs.readdirSync("docs").filter((f) => f.endsW
   if (next !== text) fs.writeFileSync(file, next);
 }
 
-const enc = (s) => encodeURIComponent(s);
-const raw = (f) => `https://raw.githubusercontent.com/${repo}/${tag}/infra/${f}`;
-console.log("\nDeploy to Azure button (the SPFx button opens this link):");
-console.log(`https://portal.azure.com/#create/Microsoft.Template/uri/${enc(raw("azuredeploy.json"))}/createUIDefinitionUri/${enc(raw("createUiDefinition.json"))}`);
+const owner = repo.split("/")[0].toLowerCase();
+console.log("\nSetup page (the SPFx Azure setup button opens this, with ?site=<site address>&tenant=<tenant id>):");
+console.log(`https://${owner}.github.io/${repoName}/installer/`);

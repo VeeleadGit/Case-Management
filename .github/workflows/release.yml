@@ -3,6 +3,7 @@ name: Release
 # Runs when a version tag (v1.0.0, v1.0.1 ...) is pushed.
 # 1. checks that infra/release.json matches the tag and the repo, and that azuredeploy.json is the build of main.bicep
 # 2. builds and tests the app, and attaches the code package (app.zip) to the GitHub release
+# 3. publishes the setup page (installer/) to the gh-pages branch (Settings > Pages > Deploy from a branch > gh-pages)
 
 on:
   push:
@@ -57,4 +58,14 @@ jobs:
         run: |
           gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes "Case management mail automation $GITHUB_REF_NAME"
           gh release upload "$GITHUB_REF_NAME" app.zip --clobber
-
+      - name: Setup page matches this release
+        run: |
+          test "$(jq -r .templateVersion installer/installer.config.json)" = "$GITHUB_REF_NAME"
+          grep -q "/$GITHUB_REPOSITORY/$GITHUB_REF_NAME/infra/azuredeploy.json" installer/installer.config.json
+          ! grep -rIl "OWNER\|REPO" installer/installer.config.json
+      - name: Publish the setup page
+        run: |
+          mkdir /tmp/site && cp -r installer /tmp/site/ && touch /tmp/site/.nojekyll && cd /tmp/site
+          git init -q -b gh-pages && git add -A
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Setup page $GITHUB_REF_NAME"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY.git" gh-pages

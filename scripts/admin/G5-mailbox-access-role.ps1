@@ -24,6 +24,7 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$ManagedIdentityObjectId,
     [string]$ManagementScopeName = "CaseMailAuto-MailboxScope",
+    [string]$ScopeGroupAlias = "grp-case-mail-auto-mailboxes",
     [string]$RoleGroupName = "CaseMailAuto-MailboxAccess",
     [string]$AgentGroupAlias = "grp-case-agents",
     [string]$AgentScopeName = "CaseMailAuto-AgentGroupScope",
@@ -36,6 +37,14 @@ $ErrorActionPreference = "Stop"
 Connect-ExchangeOnline -ShowBanner:$false
 
 $scope = Get-ManagementScope -Identity $ManagementScopeName -ErrorAction SilentlyContinue
+if (-not $scope) {
+    # G2 reuses an older scope that already covers the same group, so look for that one.
+    $scopeGroup = Get-DistributionGroup -Identity $ScopeGroupAlias -ErrorAction SilentlyContinue
+    if ($scopeGroup) {
+        $scope = Get-ManagementScope | Where-Object { $_.ScopeRestrictionType -eq "RecipientScope" -and $_.RecipientFilter -eq "MemberOfGroup -eq '$($scopeGroup.DistinguishedName)'" } | Select-Object -First 1
+        if ($scope) { $ManagementScopeName = $scope.Name }
+    }
+}
 if (-not $scope) { throw "Management scope '$ManagementScopeName' not found. Run G2 first." }
 $sp = Get-ServicePrincipal -Identity $ManagedIdentityObjectId -ErrorAction SilentlyContinue
 if (-not $sp) { throw "Exchange service principal for the function not found. Run G2 first." }

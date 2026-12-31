@@ -1,14 +1,12 @@
-// Case management mail automation: one-click template.
+// Case management mail automation: one-click template (Azure resources only).
 //
 // Builds: storage, Log Analytics + Application Insights, Azure OpenAI with one model deployment, a Flex Consumption
-// Function App with a system-assigned identity, the app settings and function keys, the role that lets the identity
-// call the model, the app's Microsoft Graph permissions (Bicep Graph extension), the one-site SharePoint grant, and
-// finally the code package from the GitHub release.
+// Function App with a system-assigned identity, the app settings and function keys, the role that lets the identity call
+// the model, and (when installCode is true) the code package from the GitHub release.
 //
-// It must be deployed by a Global Administrator who is Owner of the subscription: the Graph grants need that.
-// It never creates SharePoint lists, mailboxes or Exchange objects, and never reads or writes mail.
-extension microsoftGraphV1
-
+// It never creates Microsoft Graph permissions, SharePoint items, Exchange objects or Entra objects: Microsoft refuses
+// Graph resources in templates started from the Azure portal or from SPFx. The setup page (installer/) gives the one-site
+// SharePoint access and the Exchange right, and installs the code last (installCode = true) in a second pass.
 targetScope = 'resourceGroup'
 
 // ---- Basics ----
@@ -58,9 +56,6 @@ param controlListName string = 'SharedMailboxAddress'
 param controlListEmailColumn string = 'SharedMailAddress'
 param attachmentsLibrary string = 'MailAttachments'
 
-@description('Role the app gets on the one SharePoint site: read, write, manage or fullcontrol. The least that works is write.')
-@allowed([ 'read', 'write' ])
-param siteRole string = 'write'
 param configListName string = 'CMConfig'
 
 // ---- Code ----
@@ -69,6 +64,12 @@ param configListName string = 'CMConfig'
 param packageUri string = 'https://github.com/${loadJsonContent('release.json').repo}/releases/download/${loadJsonContent('release.json').tag}/app.zip'
 @description('Optional: email address that receives failure alerts. Empty = no alert.')
 param alertEmail string = ''
+@description('Origin of the setup page (GitHub Pages of the repo owner). It may call the app from the browser.')
+param installerOrigin string = 'https://${toLower(split(loadJsonContent('release.json').repo, '/')[0])}.github.io'
+@description('Install the app code. The setup page deploys with false first, gives SharePoint access, then deploys again with true.')
+param installCode bool = true
+@description('When this install started (UTC). The newest install is the one saved in the config list.')
+param installedAt string = utcNow()
 
 // ---- Names ----
 
@@ -224,7 +225,7 @@ resource func 'Microsoft.Web/sites@2024-04-01' = {
       ftpsState: 'Disabled'
       cors: {
         // The browser preflight is answered by the platform, so these must be exact origins.
-        allowedOrigins: [ 'https://${siteHost}' ]
+        allowedOrigins: [ 'https://${siteHost}', installerOrigin ]
         supportCredentials: false
       }
       appSettings: [
@@ -251,6 +252,7 @@ var appSettings = union(coreSettings, {
   FUNCTION_APP_NAME: names.func
   TEMPLATE_VERSION: loadJsonContent('release.json').tag
   CONFIG_LIST_NAME: configListName
+  INSTALLED_AT: installedAt
   INTERNAL_DOMAINS: internalDomains
   ALLOWED_EMAIL_DOMAINS: allowedEmailDomains
   ALLOWED_CALLER_GROUP: allowedCallerGroup
@@ -279,111 +281,23 @@ resource openAiUser 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   }
 }
 
-// ---- Microsoft Graph permissions of the app (Bicep Graph extension) ----
-// A new identity needs a short time before Graph can see it; the wait avoids "not a valid reference update".
-
-resource wait 'Microsoft.Resources/deploymentScripts@2023-08-01' = {
-  name: 'wait-for-identities'
-  location: location
-  kind: 'AzureCLI'
-  tags: tags
-  properties: { azCliVersion: '2.63.0', retentionInterval: 'PT1H', timeout: 'PT10M', cleanupPreference: 'Always', scriptContent: 'sleep 90' }
-  dependsOn: [ func, siteGranter ]
-}
-
-resource graphSp 'Microsoft.Graph/servicePrincipals@v1.0' existing = { appId: '00000003-0000-0000-c000-000000000000' }
-resource exchangeSp 'Microsoft.Graph/servicePrincipals@v1.0' existing = { appId: '00000002-0000-0ff1-ce00-000000000000' }
-
-// Sites.Selected: the app can reach only the SharePoint sites it is given (the one site below). No tenant-wide SharePoint access.
-resource appSitesSelected 'Microsoft.Graph/appRoleAssignedTo@v1.0' = {
-  principalId: func.identity.principalId
-  resourceId: graphSp.id
-  appRoleId: '883ea226-0bf2-4a8f-9f9d-92c9162a727d'
-  dependsOn: [ wait ]
-}
-
-// Exchange.ManageAsApp: lets the app run Exchange admin commands, limited by the Exchange roles an admin gives it (scope group).
-// It does NOT allow reading mail by itself. Mail access comes only from the Exchange mailbox scope.
-resource appExchange 'Microsoft.Graph/appRoleAssignedTo@v1.0' = {
-  principalId: func.identity.principalId
-  resourceId: exchangeSp.id
-  appRoleId: 'dc50a0fb-09a3-484d-be87-e023b12c6440'
-  dependsOn: [ wait ]
-}
-
-// ---- One-site SharePoint access ----
-// Bicep cannot create a per-site permission, so a small script does it, signed in as a helper identity that holds two
-// tenant-wide rights only for the minutes it needs them. The script removes both rights before it ends. The helper
-// then has no permission at all.
-
-resource siteGranter 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
-  name: 'id-${appName}-sitegranter-${suffix}'
-  location: location
-  tags: tags
-}
-
-resource granterSites 'Microsoft.Graph/appRoleAssignedTo@v1.0' = {
-  principalId: siteGranter.properties.principalId
-  resourceId: graphSp.id
-  appRoleId: 'a82116e5-55eb-4c41-a434-62fe8a61c773' // Sites.FullControl.All (temporary)
-  dependsOn: [ wait ]
-}
-
-resource granterRoles 'Microsoft.Graph/appRoleAssignedTo@v1.0' = {
-  principalId: siteGranter.properties.principalId
-  resourceId: graphSp.id
-  appRoleId: '06b708a9-e830-4db3-a914-8e69da51d44f' // AppRoleAssignment.ReadWrite.All (temporary, removed last)
-  dependsOn: [ wait ]
-}
-
-resource granterRead 'Microsoft.Graph/appRoleAssignedTo@v1.0' = {
-  principalId: siteGranter.properties.principalId
-  resourceId: graphSp.id
-  appRoleId: '9a5d68dd-52b0-4cc2-bd40-abcf44ac3a30' // Application.Read.All (temporary, read only)
-  dependsOn: [ wait ]
-}
-
-resource siteGrant 'Microsoft.Resources/deploymentScripts@2023-08-01' = {
-  name: 'grant-site-access'
-  location: location
-  kind: 'AzureCLI'
-  tags: tags
-  identity: { type: 'UserAssigned', userAssignedIdentities: { '${siteGranter.id}': {} } }
-  properties: {
-    azCliVersion: '2.63.0'
-    retentionInterval: 'PT1H'
-    timeout: 'PT45M'
-    cleanupPreference: 'Always'
-    environmentVariables: [
-      { name: 'GRANT_CLIENT_ID', value: siteGranter.properties.clientId }
-      { name: 'APP_OBJECT_ID', value: func.identity.principalId }
-      { name: 'APP_NAME', value: func.name }
-      { name: 'SITE_URL', value: siteUrl }
-      { name: 'SITE_ROLE', value: siteRole }
-      { name: 'ARRW_ROLE', value: '06b708a9-e830-4db3-a914-8e69da51d44f' }
-    ]
-    scriptContent: loadTextContent('site-grant.sh')
-  }
-  dependsOn: [ granterSites, granterRoles, granterRead, appSitesSelected ]
-}
-
 // ---- Code ----
 
-resource code 'Microsoft.Web/sites/extensions@2024-04-01' = {
+resource code 'Microsoft.Web/sites/extensions@2024-04-01' = if (installCode) {
   parent: func
   name: 'onedeploy'
   properties: { packageUri: packageUri, remoteBuild: false }
-  dependsOn: [ settings, openAiUser, siteGrant, appExchange ]
+  dependsOn: [ settings, openAiUser ]
 }
 
 // Function keys, created after the code is installed. The graph-webhook key is the one in WEBHOOK_FUNCTION_KEY.
-resource webhookKey 'Microsoft.Web/sites/host/functionKeys@2023-12-01' = {
+resource webhookKey 'Microsoft.Web/sites/host/functionKeys@2023-12-01' = if (installCode) {
   name: '${func.name}/default/graphwebhook'
   properties: { value: webhookKeyValue }
   dependsOn: [ code ]
 }
 
-resource setupKey 'Microsoft.Web/sites/host/functionKeys@2023-12-01' = {
+resource setupKey 'Microsoft.Web/sites/host/functionKeys@2023-12-01' = if (installCode) {
   name: '${func.name}/default/setup'
   properties: { value: setupKeyValue }
   dependsOn: [ code ]
@@ -409,5 +323,5 @@ output functionAppResourceId string = func.id
 output grantTo string = func.identity.principalId
 output managedIdentityObjectId string = func.identity.principalId
 output templateVersion string = loadJsonContent('release.json').tag
-output permissions string = 'Granted by this template: Microsoft Graph Sites.Selected plus write on the one SharePoint site you gave, Exchange.ManageAsApp, and Cognitive Services OpenAI User on the AI account. Mail is read only through the Exchange mailbox scope (docs/TEMPLATE.md step C); no mail permission is granted in Entra.'
-output nextSteps string = 'Wait 5 to 10 minutes. The app then checks SharePoint, every list and column and the AI model, and saves its addresses and function key in the config list; the azureSetup row with stage done appears last.'
+output permissions string = 'This template grants only Cognitive Services OpenAI User on its AI account. The setup page then gives the app Sites.Selected plus write on the one site, and Exchange.ManageAsApp. Mail is read only through the Exchange mailbox scope; no mail permission is granted in Entra.'
+output nextSteps string = 'Run the setup page (or infra/site-access.ps1 for the one-site access), then wait 5 to 10 minutes. The app tests SharePoint, every list and column and the AI model, then saves its address and setup key in CMConfig and writes azureSetup last.'

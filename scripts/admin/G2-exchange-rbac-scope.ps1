@@ -141,6 +141,15 @@ Write-Host "Step 5: Ensuring Exchange Management Scope '$ManagementScopeName'...
 $scope = Get-ManagementScope -Identity $ManagementScopeName -ErrorAction SilentlyContinue
 $recipientFilter = "MemberOfGroup -eq '$groupDn'"
 if (-not $scope) {
+    # Another install in this tenant may already have made a scope with the same filter (Exchange refuses a duplicate): reuse it.
+    $same = Get-ManagementScope | Where-Object { $_.ScopeRestrictionType -eq "RecipientScope" -and $_.RecipientFilter -eq $recipientFilter } | Select-Object -First 1
+    if ($same) {
+        $scope = $same
+        $ManagementScopeName = $same.Name
+        Write-Host "[OK] Reusing the existing management scope '$ManagementScopeName' (same filter)." -ForegroundColor Yellow
+    }
+}
+if (-not $scope) {
     if ($PSCmdlet.ShouldProcess($ManagementScopeName, "Create ManagementScope with filter $recipientFilter")) {
         $scope = New-ManagementScope `
             -Name $ManagementScopeName `
@@ -170,7 +179,8 @@ if (-not $exoAppSp) {
 # --- Step 7: Assign scoped Application Mail.Read (RBAC for Applications) ---
 Write-Host ""
 Write-Host "Step 7: Assigning scoped 'Application Mail.Read'..." -ForegroundColor Cyan
-$assignmentName = "CaseMailAuto-AppMailRead"
+# One assignment per function app, so a second install in the same tenant gets its own.
+$assignmentName = "CaseMailAuto-AppMailRead-" + $ManagedIdentityObjectId.Substring(0, 8)
 $existingRoleAssignment = Get-ManagementRoleAssignment -Identity $assignmentName -ErrorAction SilentlyContinue
 if (-not $existingRoleAssignment) {
     if ($PSCmdlet.ShouldProcess($assignmentName, "Assign Application Mail.Read scoped to $ManagementScopeName")) {

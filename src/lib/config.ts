@@ -71,6 +71,8 @@ const configSchema = z
     FUNCTION_APP_NAME: z.string().trim().min(1).optional(),
     SETUP_KEY: z.string().trim().min(10).optional(),
     TEMPLATE_VERSION: z.string().trim().min(1).optional(),
+    // When this install started (UTC, ISO). The newest install owns the saved settings.
+    INSTALLED_AT: z.string().trim().min(1).optional(),
   })
   .refine(
     (cfg) =>

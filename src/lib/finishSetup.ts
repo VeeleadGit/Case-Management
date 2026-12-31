@@ -112,8 +112,12 @@ async function upsertRow(siteId: string, listId: string, title: string, value: u
 
 export type FinishResult = { done: true; alreadyDone: boolean } | { done: false; checks: SetupCheckItem[] };
 
-/** True when the config list already holds the finished `azureSetup` row. */
-async function alreadyDone(siteId: string, listId: string): Promise<boolean> {
+/**
+ * True when this install has nothing to do: the config list already says "done" for this app, or for a newer install.
+ * An older app never overwrites a newer one, and a newer app takes over from an older one.
+ */
+async function settled(siteId: string, listId: string): Promise<boolean> {
+  const cfg = getConfig();
   const items = await graphList<{ fields: { Title?: string; Value?: string } }>(
     `/sites/${siteId}/lists/${listId}/items?$expand=fields($select=Title,Value)&$top=200`,
     { Prefer: "HonorNonIndexedQueriesWarningMayFailRandomly" }
@@ -122,11 +126,19 @@ async function alreadyDone(siteId: string, listId: string): Promise<boolean> {
   if (!row?.fields.Value) {
     return false;
   }
+  let saved: { stage?: string; functionAppName?: string; installedAt?: string };
   try {
-    return (JSON.parse(row.fields.Value) as { stage?: string }).stage === "done";
+    saved = JSON.parse(row.fields.Value) as typeof saved;
   } catch {
     return false;
   }
+  if (saved.stage !== "done") {
+    return false;
+  }
+  if (saved.functionAppName === cfg.FUNCTION_APP_NAME) {
+    return true;
+  }
+  return (saved.installedAt ?? "") >= (cfg.INSTALLED_AT ?? "9999");
 }
 
 /** Runs all checks. Saves the rows only when every check passes; the `azureSetup` row goes in last. */
@@ -135,7 +147,7 @@ export async function finishSetup(now = new Date()): Promise<FinishResult> {
   const siteId = await getSiteId();
   const lists = await graphList<ListInfo>(`/sites/${siteId}/lists?$select=id,name`);
   const configList = lists.find((l) => l.name.toLowerCase() === cfg.CONFIG_LIST_NAME.toLowerCase());
-  if (configList && (await alreadyDone(siteId, configList.id))) {
+  if (configList && (await settled(siteId, configList.id))) {
     return { done: true, alreadyDone: true };
   }
 
@@ -156,6 +168,11 @@ export async function finishSetup(now = new Date()): Promise<FinishResult> {
     functionKey: cfg.SETUP_KEY ?? "",
     templateVersion: cfg.TEMPLATE_VERSION ?? "",
   });
-  await upsertRow(siteId, configList.id, "azureSetup", { stage: "done", completedAt: now.toISOString() });
+  await upsertRow(siteId, configList.id, "azureSetup", {
+    stage: "done",
+    functionAppName: cfg.FUNCTION_APP_NAME ?? "",
+    installedAt: cfg.INSTALLED_AT ?? "",
+    completedAt: now.toISOString(),
+  });
   return { done: true, alreadyDone: false };
 }

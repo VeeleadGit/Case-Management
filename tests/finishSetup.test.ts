@@ -13,6 +13,7 @@ vi.mock("../src/lib/config.js", () => ({
     FUNCTION_APP_NAME: "func-x",
     SETUP_KEY: "k".repeat(20),
     TEMPLATE_VERSION: "v1.0.0",
+    INSTALLED_AT: "2026-06-02T00:00:00Z",
   }),
 }));
 vi.mock("../src/lib/graph.js", () => ({
@@ -79,11 +80,30 @@ describe("finishSetup", () => {
     expect(graphRequest).not.toHaveBeenCalled();
   });
 
-  it("does nothing again once azureSetup says done", async () => {
-    wire({ configRows: [{ id: "9", fields: { Title: "azureSetup", Value: '{"stage":"done"}' } }] });
+  it("does nothing again once azureSetup says done for this app", async () => {
+    wire({ configRows: [{ id: "9", fields: { Title: "azureSetup", Value: '{"stage":"done","functionAppName":"func-x"}' } }] });
     expect(await finishSetup()).toEqual({ done: true, alreadyDone: true });
     expect(runSetupCheck).not.toHaveBeenCalled();
     expect(graphRequest).not.toHaveBeenCalled();
+  });
+
+  it("stands down when a NEWER install is already saved", async () => {
+    wire({ configRows: [{ id: "9", fields: { Title: "azureSetup", Value: '{"stage":"done","functionAppName":"func-new","installedAt":"2026-07-01T00:00:00Z"}' } }] });
+    expect(await finishSetup()).toEqual({ done: true, alreadyDone: true });
+    expect(graphRequest).not.toHaveBeenCalled();
+  });
+
+  it("takes over from an OLDER install", async () => {
+    wire({ configRows: [{ id: "9", fields: { Title: "azureSetup", Value: '{"stage":"done","functionAppName":"func-old","installedAt":"2026-01-01T00:00:00Z"}' } }, { id: "8", fields: { Title: "AzureBackend" } }] });
+    expect(await finishSetup()).toEqual({ done: true, alreadyDone: false });
+    const done = JSON.parse((graphRequest.mock.calls[1]?.[2] as { body: { Value: string } }).body.Value);
+    expect(done.functionAppName).toBe("func-x");
+  });
+
+  it("does not trust a row that is not done", async () => {
+    wire({ configRows: [{ id: "9", fields: { Title: "azureSetup", Value: '{"stage":"failed","functionAppName":"func-x"}' } }] });
+    expect((await finishSetup()).done).toBe(true);
+    expect(runSetupCheck).toHaveBeenCalled();
   });
 
   it("updates an existing row instead of adding a second one", async () => {
