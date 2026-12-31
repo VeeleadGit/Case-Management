@@ -1,0 +1,168 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/0.1.2-preview/CreateUIDefinition.MultiVm.json#",
+  "handler": "Microsoft.Azure.CreateUIDef",
+  "version": "0.1.2-preview",
+  "parameters": {
+    "config": {
+      "isWizard": true,
+      "basics": {
+        "location": {
+          "visible": true
+        }
+      }
+    },
+    "basics": [
+      {
+        "name": "appName",
+        "type": "Microsoft.Common.TextBox",
+        "label": "Short name",
+        "defaultValue": "casemail",
+        "toolTip": "Used to build every resource name.",
+        "constraints": {
+          "required": true,
+          "regex": "^[a-z0-9]{3,12}$",
+          "validationMessage": "3 to 12 lowercase letters or digits."
+        }
+      },
+      {
+        "name": "siteUrl",
+        "type": "Microsoft.Common.TextBox",
+        "label": "Cases site address",
+        "toolTip": "The SharePoint site that holds the Cases structure.",
+        "constraints": {
+          "required": true,
+          "regex": "^https://[a-zA-Z0-9-]+\\.sharepoint\\.com/(sites|teams)/[^/]+/?$",
+          "validationMessage": "For example https://contoso.sharepoint.com/sites/Cases"
+        }
+      }
+    ],
+    "steps": [
+      {
+        "name": "ai",
+        "label": "AI model",
+        "elements": [
+          {
+            "name": "models",
+            "type": "Microsoft.Solutions.ArmApiControl",
+            "request": {
+              "method": "GET",
+              "path": "[concat(subscription().id, '/providers/Microsoft.CognitiveServices/locations/', location(), '/models?api-version=2024-10-01')]"
+            }
+          },
+          {
+            "name": "model",
+            "type": "Microsoft.Common.DropDown",
+            "label": "Model",
+            "toolTip": "Only models offered in the chosen region are listed.",
+            "constraints": {
+              "required": true,
+              "allowedValues": "[map(filter(steps('ai').models.value, (m) => and(equals(m.kind, 'OpenAI'), equals(m.model.capabilities.chatCompletion, 'true'), equals(m.model.lifecycleStatus, 'GenerallyAvailable'))), (m) => parse(concat('{\"label\":\"', m.model.name, ' (', m.model.version, ')\",\"value\":\"', m.model.name, '|', m.model.version, '\"}')))]"
+            }
+          },
+          {
+            "name": "capacity",
+            "type": "Microsoft.Common.Slider",
+            "label": "Capacity (thousand tokens per minute)",
+            "min": 10,
+            "max": 300,
+            "defaultValue": 30,
+            "showStepMarkers": false
+          },
+          {
+            "name": "quotaInfo",
+            "type": "Microsoft.Common.InfoBox",
+            "options": {
+              "style": "Info",
+              "text": "If the deployment fails with a quota error, request model quota for this region or pick another region. Free trial subscriptions have no quota. Choose Yes when the portal asks whether you trust the authors' code, or the model list stays empty."
+            }
+          }
+        ]
+      },
+      {
+        "name": "access",
+        "label": "Who may use it",
+        "elements": [
+          {
+            "name": "apiAudience",
+            "type": "Microsoft.Common.TextBox",
+            "label": "API application ID URI",
+            "toolTip": "From the Entra admin step (docs/TEMPLATE.md, step 1).",
+            "constraints": {
+              "required": true,
+              "regex": "^api://[A-Za-z0-9._-]+$",
+              "validationMessage": "Looks like api://<client id>."
+            }
+          },
+          {
+            "name": "managers",
+            "type": "Microsoft.Common.TextBox",
+            "label": "Object ID of the group Mail automation managers",
+            "constraints": {
+              "required": true,
+              "regex": "^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$",
+              "validationMessage": "A GUID."
+            }
+          },
+          {
+            "name": "agents",
+            "type": "Microsoft.Common.TextBox",
+            "label": "Object ID of the case agents group (optional)",
+            "constraints": {
+              "required": false,
+              "regex": "^$|^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$",
+              "validationMessage": "A GUID, or leave empty."
+            }
+          },
+          {
+            "name": "agentAlias",
+            "type": "Microsoft.Common.TextBox",
+            "label": "Exchange name of the case agents group (optional)",
+            "defaultValue": "",
+            "constraints": {
+              "required": false,
+              "regex": "^[A-Za-z0-9._-]{0,64}$",
+              "validationMessage": "Letters, digits, dot, dash, underscore."
+            }
+          },
+          {
+            "name": "domains",
+            "type": "Microsoft.Common.TextBox",
+            "label": "Company email domains",
+            "toolTip": "Comma separated, for example contoso.com,sp.contoso.com",
+            "constraints": {
+              "required": true,
+              "regex": "^[A-Za-z0-9.-]+\\.[A-Za-z]{2,}(,[A-Za-z0-9.-]+\\.[A-Za-z]{2,})*$",
+              "validationMessage": "For example contoso.com"
+            }
+          },
+          {
+            "name": "alertEmail",
+            "type": "Microsoft.Common.TextBox",
+            "label": "Email address for failure alerts (optional)",
+            "defaultValue": "",
+            "constraints": {
+              "required": false,
+              "regex": "^$|^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
+              "validationMessage": "An email address, or leave empty."
+            }
+          }
+        ]
+      }
+    ],
+    "outputs": {
+      "location": "[location()]",
+      "appName": "[basics('appName')]",
+      "siteUrl": "[basics('siteUrl')]",
+      "modelName": "[first(split(steps('ai').model, '|'))]",
+      "modelVersion": "[last(split(steps('ai').model, '|'))]",
+      "modelCapacity": "[steps('ai').capacity]",
+      "apiAudience": "[steps('access').apiAudience]",
+      "allowedCallerGroup": "[steps('access').managers]",
+      "allowedAgentGroup": "[steps('access').agents]",
+      "exchangeAgentGroup": "[steps('access').agentAlias]",
+      "internalDomains": "[steps('access').domains]",
+      "allowedEmailDomains": "[steps('access').domains]",
+      "alertEmail": "[steps('access').alertEmail]"
+    }
+  }
+}

@@ -1,0 +1,35 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+
+# Local secrets & environment files
+.env
+.env.*
+!.env.example
+local.settings.json
+*.local.json
+
+# Azure Functions & Azurite local artifacts
+bin/
+obj/
+__blobstorage__/
+__queuestorage__/
+__azurite_db*__.json
+azurite-debug.log
+
+# Logs & OS files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Coverage & test artifacts
+coverage/
+
+# Template repo
+installer/node_modules/
+stage/
+app.zip
+_site/

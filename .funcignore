@@ -1,0 +1,16 @@
+.git*
+.vscode
+.brud
+.env
+.env.*
+local.settings.json
+local.settings.example.json
+node_modules
+dist
+tests
+infra
+scripts
+docs
+*.md
+vitest.config.ts
+eslint.config.mjs

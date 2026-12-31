@@ -1,0 +1,23 @@
+{
+  "IsEncrypted": false,
+  "Values": {
+    "AzureWebJobsStorage": "",
+    "FUNCTIONS_WORKER_RUNTIME": "node",
+    "TENANT_ID": "",
+    "SP_SITE_HOSTNAME": "",
+    "SP_SITE_PATH": "",
+    "CONTROL_LIST_NAME": "",
+    "ATTACHMENTS_LIBRARY": "",
+    "WEBHOOK_BASE_URL": "",
+    "WEBHOOK_SECRET": "",
+    "INTERNAL_DOMAINS": "",
+    "ALLOWED_EMAIL_DOMAINS": "",
+    "ALLOWED_CALLER_GROUP": "",
+    "ALLOWED_CALLER_ROLE": "",
+    "SPFX_ALLOWED_ORIGIN": "",
+    "API_AUDIENCE": "",
+    "WEBHOOK_FUNCTION_KEY": "",
+    "CONTROL_LIST_EMAIL_COLUMN": "Title",
+    "EXCHANGE_SCOPE_GROUP": "grp-case-mail-auto-mailboxes"
+  }
+}

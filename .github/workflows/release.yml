@@ -1,0 +1,60 @@
+name: Release
+
+# Runs when a version tag (v1.0.0, v1.0.1 ...) is pushed.
+# 1. checks that infra/release.json matches the tag and the repo, and that azuredeploy.json is the build of main.bicep
+# 2. builds and tests the app, and attaches the code package (app.zip) to the GitHub release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check release.json
+        run: |
+          node -e '
+            const r = require("./infra/release.json");
+            const tag = process.env.GITHUB_REF_NAME, repo = process.env.GITHUB_REPOSITORY;
+            const bad = [];
+            if (r.tag !== tag) bad.push(`infra/release.json tag is ${r.tag}, the pushed tag is ${tag}`);
+            if (r.repo !== repo) bad.push(`infra/release.json repo is ${r.repo}, this repo is ${repo}`);
+            if (/OWNER|REPO/.test(JSON.stringify(r))) bad.push("a placeholder is still in release.json");
+            if (bad.length) { console.error(bad.join("\n")); process.exit(1); }
+          '
+      - name: Compiled template matches main.bicep
+        run: |
+          az bicep install --version v0.49.2
+          az bicep build --file infra/main.bicep --outfile /tmp/azuredeploy.json
+          diff <(node -e 'console.log(JSON.stringify(require("/tmp/azuredeploy.json"), null, 1))') \
+               <(node -e 'console.log(JSON.stringify(require("./infra/azuredeploy.json"), null, 1))') \
+            || { echo "infra/azuredeploy.json is out of date: run scripts/template.cjs and commit"; exit 1; }
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build and test
+        run: |
+          npm ci
+          npm run typecheck
+          npm run lint
+          npm test
+          npm run build
+      - name: Make app.zip (compiled code + production dependencies)
+        run: |
+          rm -rf stage && mkdir stage
+          cp -r dist host.json package.json package-lock.json stage/
+          (cd stage && npm ci --omit=dev --ignore-scripts && rm -f package-lock.json && zip -qr ../app.zip .)
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes "Case management mail automation $GITHUB_REF_NAME"
+          gh release upload "$GITHUB_REF_NAME" app.zip --clobber
+

@@ -1,0 +1,798 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "languageVersion": "2.0",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "_generator": {
+      "name": "bicep",
+      "version": "0.49.2.45890",
+      "templateHash": "2886339996881031923"
+    }
+  },
+  "parameters": {
+    "appName": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 12,
+      "metadata": {
+        "description": "Short name (lowercase letters and digits) used to build every resource name."
+      }
+    },
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]"
+    },
+    "siteUrl": {
+      "type": "string",
+      "metadata": {
+        "description": "Address of the SharePoint site that holds the Cases structure, e.g. https://contoso.sharepoint.com/sites/Cases"
+      }
+    },
+    "tenantId": {
+      "type": "string",
+      "defaultValue": "[tenant().tenantId]",
+      "metadata": {
+        "description": "Directory (tenant) ID of the SharePoint tenant."
+      }
+    },
+    "modelName": {
+      "type": "string",
+      "defaultValue": "gpt-4.1-mini",
+      "metadata": {
+        "description": "Chat model, chosen in the form from the models offered in the region."
+      }
+    },
+    "modelVersion": {
+      "type": "string",
+      "defaultValue": "2025-04-14"
+    },
+    "modelCapacity": {
+      "type": "int",
+      "defaultValue": 30,
+      "metadata": {
+        "description": "Thousand tokens per minute."
+      }
+    },
+    "deployModel": {
+      "type": "bool",
+      "defaultValue": true,
+      "metadata": {
+        "description": "Create the model deployment. Turn off when you redeploy to update the code and the model already exists (Azure may refuse to re-apply it)."
+      }
+    },
+    "modelDeploymentName": {
+      "type": "string",
+      "defaultValue": "summary",
+      "metadata": {
+        "description": "Name of the model deployment the app calls."
+      }
+    },
+    "apiAudience": {
+      "type": "string",
+      "metadata": {
+        "description": "Application ID URI of the API app registration (api://<client id>)."
+      }
+    },
+    "allowedCallerGroup": {
+      "type": "string",
+      "metadata": {
+        "description": "Object ID of the Entra group allowed to manage mailboxes."
+      }
+    },
+    "allowedAgentGroup": {
+      "type": "string",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Object ID of the case agents group (may use the draft button). Empty = managers only."
+      }
+    },
+    "exchangeAgentGroup": {
+      "type": "string",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Exchange alias of the case agents group the app adds people to. Empty = people are not added to a group."
+      }
+    },
+    "exchangeScopeGroup": {
+      "type": "string",
+      "defaultValue": "grp-case-mail-auto-mailboxes"
+    },
+    "internalDomains": {
+      "type": "string",
+      "metadata": {
+        "description": "Comma-separated company domains. Mail from these senders is not saved."
+      }
+    },
+    "allowedEmailDomains": {
+      "type": "string",
+      "metadata": {
+        "description": "Comma-separated domains that may be added as mailboxes and given access."
+      }
+    },
+    "controlListName": {
+      "type": "string",
+      "defaultValue": "SharedMailboxAddress"
+    },
+    "controlListEmailColumn": {
+      "type": "string",
+      "defaultValue": "SharedMailAddress",
+      "metadata": {
+        "description": "Internal name of the column that holds the mailbox address in the control list."
+      }
+    },
+    "attachmentsLibrary": {
+      "type": "string",
+      "defaultValue": "MailAttachments"
+    },
+    "siteRole": {
+      "type": "string",
+      "defaultValue": "write",
+      "allowedValues": [
+        "read",
+        "write"
+      ],
+      "metadata": {
+        "description": "Role the app gets on the one SharePoint site: read, write, manage or fullcontrol. The least that works is write."
+      }
+    },
+    "configListName": {
+      "type": "string",
+      "defaultValue": "CMConfig"
+    },
+    "packageUri": {
+      "type": "string",
+      "defaultValue": "[format('https://github.com/{0}/releases/download/{1}/app.zip', variables('$fxv#0').repo, variables('$fxv#1').tag)]",
+      "metadata": {
+        "description": "Code package of this version, attached to the GitHub release."
+      }
+    },
+    "alertEmail": {
+      "type": "string",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Optional: email address that receives failure alerts. Empty = no alert."
+      }
+    }
+  },
+  "variables": {
+    "$fxv#0": {
+      "repo": "VeeleadGit/Case-Management",
+      "tag": "v1.0.0"
+    },
+    "$fxv#1": {
+      "repo": "VeeleadGit/Case-Management",
+      "tag": "v1.0.0"
+    },
+    "$fxv#2": {
+      "repo": "VeeleadGit/Case-Management",
+      "tag": "v1.0.0"
+    },
+    "$fxv#3": "#!/bin/bash\n# Runs inside the deployment script, signed in as the grant identity. Gives the app write access to ONE site, then removes this identity's own broad rights.\nset -u\naz login --identity --username \"$GRANT_CLIENT_ID\" --allow-no-subscriptions -o none || echo \"LOGIN FAILED\"\nG=https://graph.microsoft.com/v1.0\nexport AZURE_CORE_ONLY_SHOW_ERRORS=1\ncall() { az rest --resource https://graph.microsoft.com \"$@\" 2>&1 | grep -v \"^WARNING\"; }\nHOST=$(echo \"$SITE_URL\" | sed -E 's#https://([^/]+)(/.*)?#\\1#'); PATHP=$(echo \"$SITE_URL\" | sed -E 's#https://[^/]+(/.*)?#\\1#; s#/$##')\nAPP_ID=\"\"\nfor i in $(seq 1 30); do\n  R=$(call --method GET --url \"$G/servicePrincipals/$APP_OBJECT_ID?\\$select=appId\")\n  APP_ID=$(echo \"$R\" | python3 -c \"import sys,json;print(json.load(sys.stdin).get('appId',''))\" 2>/dev/null)\n  [ -n \"$APP_ID\" ] && break; echo \"waiting for the app identity $i: $(echo \"$R\" | tr -d '\\n' | cut -c1-200)\"; sleep 20\ndone\n[ -z \"$APP_ID\" ] && { echo '{\"ok\":false,\"why\":\"app identity not found\"}' > $AZ_SCRIPTS_OUTPUT_PATH; exit 1; }\nSITE_ID=\"\"\nfor i in $(seq 1 30); do\n  R=$(call --method GET --url \"$G/sites/$HOST:$PATHP?\\$select=id\")\n  echo \"site lookup $i: $(echo \"$R\" | tr -d \"\\n\" | cut -c1-220)\"\n  SITE_ID=$(echo \"$R\" | python3 -c \"import sys,json;print(json.load(sys.stdin).get('id',''))\" 2>/dev/null)\n  [ -n \"$SITE_ID\" ] && break; sleep 20\ndone\n[ -z \"$SITE_ID\" ] && { echo '{\"ok\":false,\"why\":\"site not reachable\"}' > $AZ_SCRIPTS_OUTPUT_PATH; exit 1; }\nEXIST=$(call --method GET --url \"$G/sites/$SITE_ID/permissions\" | grep -c \"$APP_ID\")\nif [ \"$EXIST\" = \"0\" ]; then\n  BODY=\"{\\\"roles\\\":[\\\"$SITE_ROLE\\\"],\\\"grantedToIdentities\\\":[{\\\"application\\\":{\\\"id\\\":\\\"$APP_ID\\\",\\\"displayName\\\":\\\"$APP_NAME\\\"}}]}\"\n  for i in $(seq 1 30); do\n    OUT=$(call --method POST --url \"$G/sites/$SITE_ID/permissions\" --body \"$BODY\" --headers Content-Type=application/json)\n    echo \"grant $i: $(echo \"$OUT\" | tr -d \"\\n\" | cut -c1-220)\"\n    echo \"$OUT\" | grep -q '\"roles\"' && break; sleep 20\n  done\n  echo \"$OUT\" | grep -q '\"roles\"' || { echo '{\"ok\":false,\"why\":\"site grant failed\"}' > $AZ_SCRIPTS_OUTPUT_PATH; exit 1; }\nfi\n# Remove this identity's own tenant-wide rights (the narrow site grant stays)\nME=$(call --method GET --url \"$G/servicePrincipals(appId='$GRANT_CLIENT_ID')?\\$select=id\" | python3 -c \"import sys,json;print(json.load(sys.stdin)['id'])\")\nIDS=$(call --method GET --url \"$G/servicePrincipals/$ME/appRoleAssignments?\\$select=id,appRoleId\" | python3 -c \"\nimport sys,json\nrows=json.load(sys.stdin).get('value',[])\nrows.sort(key=lambda r: r['appRoleId']=='$ARRW_ROLE')   # keep the role that deletes the others for last\nprint(' '.join(r['id'] for r in rows))\")\nfor A in $IDS; do call --method DELETE --url \"$G/servicePrincipals/$ME/appRoleAssignments/$A\" >/dev/null; done\necho '{\"ok\":true}' > $AZ_SCRIPTS_OUTPUT_PATH\n",
+    "$fxv#4": {
+      "repo": "VeeleadGit/Case-Management",
+      "tag": "v1.0.0"
+    },
+    "suffix": "[take(uniqueString(resourceGroup().id), 6)]",
+    "names": {
+      "storage": "[toLower(format('st{0}{1}', parameters('appName'), variables('suffix')))]",
+      "func": "[format('func-{0}-{1}', parameters('appName'), variables('suffix'))]",
+      "plan": "[format('plan-{0}-{1}', parameters('appName'), variables('suffix'))]",
+      "appi": "[format('appi-{0}-{1}', parameters('appName'), variables('suffix'))]",
+      "law": "[format('log-{0}-{1}', parameters('appName'), variables('suffix'))]",
+      "aoai": "[format('oai-{0}-{1}', parameters('appName'), variables('suffix'))]"
+    },
+    "deployContainer": "app-package",
+    "siteParts": "[split(replace(replace(parameters('siteUrl'), 'https://', ''), 'http://', ''), '/')]",
+    "siteHost": "[variables('siteParts')[0]]",
+    "sitePath": "[format('/{0}', join(filter(skip(variables('siteParts'), 1), lambda('p', not(empty(lambdaVariables('p'))))), '/'))]",
+    "tags": {
+      "project": "case management mail automation"
+    }
+  },
+  "imports": {
+    "microsoftGraphV1": {
+      "provider": "MicrosoftGraph",
+      "version": "1.0.0"
+    }
+  },
+  "resources": {
+    "law": {
+      "type": "Microsoft.OperationalInsights/workspaces",
+      "apiVersion": "2023-09-01",
+      "name": "[variables('names').law]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('tags')]",
+      "properties": {
+        "sku": {
+          "name": "PerGB2018"
+        },
+        "retentionInDays": 30
+      }
+    },
+    "appi": {
+      "type": "Microsoft.Insights/components",
+      "apiVersion": "2020-02-02",
+      "name": "[variables('names').appi]",
+      "location": "[parameters('location')]",
+      "kind": "web",
+      "tags": "[variables('tags')]",
+      "properties": {
+        "Application_Type": "web",
+        "WorkspaceResourceId": "[resourceId('Microsoft.OperationalInsights/workspaces', variables('names').law)]"
+      },
+      "dependsOn": [
+        "law"
+      ]
+    },
+    "storage": {
+      "type": "Microsoft.Storage/storageAccounts",
+      "apiVersion": "2023-05-01",
+      "name": "[variables('names').storage]",
+      "location": "[parameters('location')]",
+      "kind": "StorageV2",
+      "sku": {
+        "name": "Standard_LRS"
+      },
+      "tags": "[variables('tags')]",
+      "properties": {
+        "minimumTlsVersion": "TLS1_2",
+        "supportsHttpsTrafficOnly": true,
+        "allowBlobPublicAccess": false
+      }
+    },
+    "blobService": {
+      "type": "Microsoft.Storage/storageAccounts/blobServices",
+      "apiVersion": "2023-05-01",
+      "name": "[format('{0}/{1}', variables('names').storage, 'default')]",
+      "dependsOn": [
+        "storage"
+      ]
+    },
+    "container": {
+      "type": "Microsoft.Storage/storageAccounts/blobServices/containers",
+      "apiVersion": "2023-05-01",
+      "name": "[format('{0}/{1}/{2}', variables('names').storage, 'default', variables('deployContainer'))]",
+      "properties": {
+        "publicAccess": "None"
+      },
+      "dependsOn": [
+        "blobService"
+      ]
+    },
+    "queueService": {
+      "type": "Microsoft.Storage/storageAccounts/queueServices",
+      "apiVersion": "2023-05-01",
+      "name": "[format('{0}/{1}', variables('names').storage, 'default')]",
+      "dependsOn": [
+        "storage"
+      ]
+    },
+    "mailQueue": {
+      "type": "Microsoft.Storage/storageAccounts/queueServices/queues",
+      "apiVersion": "2023-05-01",
+      "name": "[format('{0}/{1}/{2}', variables('names').storage, 'default', 'mail-notifications')]",
+      "dependsOn": [
+        "queueService"
+      ]
+    },
+    "poisonQueue": {
+      "type": "Microsoft.Storage/storageAccounts/queueServices/queues",
+      "apiVersion": "2023-05-01",
+      "name": "[format('{0}/{1}/{2}', variables('names').storage, 'default', 'mail-notifications-poison')]",
+      "dependsOn": [
+        "queueService"
+      ]
+    },
+    "aoai": {
+      "type": "Microsoft.CognitiveServices/accounts",
+      "apiVersion": "2024-10-01",
+      "name": "[variables('names').aoai]",
+      "location": "[parameters('location')]",
+      "kind": "OpenAI",
+      "sku": {
+        "name": "S0"
+      },
+      "tags": "[variables('tags')]",
+      "properties": {
+        "customSubDomainName": "[variables('names').aoai]",
+        "publicNetworkAccess": "Enabled",
+        "disableLocalAuth": true
+      }
+    },
+    "model": {
+      "condition": "[parameters('deployModel')]",
+      "type": "Microsoft.CognitiveServices/accounts/deployments",
+      "apiVersion": "2024-10-01",
+      "name": "[format('{0}/{1}', variables('names').aoai, parameters('modelDeploymentName'))]",
+      "sku": {
+        "name": "GlobalStandard",
+        "capacity": "[parameters('modelCapacity')]"
+      },
+      "properties": {
+        "model": {
+          "format": "OpenAI",
+          "name": "[parameters('modelName')]",
+          "version": "[parameters('modelVersion')]"
+        }
+      },
+      "dependsOn": [
+        "aoai"
+      ]
+    },
+    "plan": {
+      "type": "Microsoft.Web/serverfarms",
+      "apiVersion": "2024-04-01",
+      "name": "[variables('names').plan]",
+      "location": "[parameters('location')]",
+      "kind": "functionapp",
+      "tags": "[variables('tags')]",
+      "sku": {
+        "name": "FC1",
+        "tier": "FlexConsumption"
+      },
+      "properties": {
+        "reserved": true
+      }
+    },
+    "func": {
+      "type": "Microsoft.Web/sites",
+      "apiVersion": "2024-04-01",
+      "name": "[variables('names').func]",
+      "location": "[parameters('location')]",
+      "kind": "functionapp,linux",
+      "tags": "[variables('tags')]",
+      "identity": {
+        "type": "SystemAssigned"
+      },
+      "properties": {
+        "serverFarmId": "[resourceId('Microsoft.Web/serverfarms', variables('names').plan)]",
+        "httpsOnly": true,
+        "functionAppConfig": {
+          "deployment": {
+            "storage": {
+              "type": "blobContainer",
+              "value": "[format('{0}{1}', reference('storage').primaryEndpoints.blob, variables('deployContainer'))]",
+              "authentication": {
+                "type": "StorageAccountConnectionString",
+                "storageAccountConnectionStringName": "DEPLOYMENT_STORAGE_CONNECTION_STRING"
+              }
+            }
+          },
+          "runtime": {
+            "name": "node",
+            "version": "24"
+          },
+          "scaleAndConcurrency": {
+            "maximumInstanceCount": 100,
+            "instanceMemoryMB": 2048
+          }
+        },
+        "siteConfig": {
+          "minTlsVersion": "1.2",
+          "ftpsState": "Disabled",
+          "cors": {
+            "allowedOrigins": [
+              "[format('https://{0}', variables('siteHost'))]"
+            ],
+            "supportCredentials": false
+          },
+          "appSettings": [
+            {
+              "name": "AzureWebJobsStorage",
+              "value": "[format('DefaultEndpointsProtocol=https;AccountName={0};AccountKey={1};EndpointSuffix={2}', variables('names').storage, listKeys('storage', '2023-05-01').keys[0].value, environment().suffixes.storage)]"
+            },
+            {
+              "name": "DEPLOYMENT_STORAGE_CONNECTION_STRING",
+              "value": "[format('DefaultEndpointsProtocol=https;AccountName={0};AccountKey={1};EndpointSuffix={2}', variables('names').storage, listKeys('storage', '2023-05-01').keys[0].value, environment().suffixes.storage)]"
+            },
+            {
+              "name": "APPLICATIONINSIGHTS_CONNECTION_STRING",
+              "value": "[reference('appi').ConnectionString]"
+            }
+          ]
+        }
+      },
+      "dependsOn": [
+        "appi",
+        "container",
+        "mailQueue",
+        "plan",
+        "poisonQueue",
+        "storage"
+      ]
+    },
+    "settings": {
+      "type": "Microsoft.Web/sites/config",
+      "apiVersion": "2024-04-01",
+      "name": "[format('{0}/{1}', variables('names').func, 'appsettings')]",
+      "properties": "[union(createObject('AzureWebJobsStorage', format('DefaultEndpointsProtocol=https;AccountName={0};AccountKey={1};EndpointSuffix={2}', variables('names').storage, listKeys('storage', '2023-05-01').keys[0].value, environment().suffixes.storage), 'DEPLOYMENT_STORAGE_CONNECTION_STRING', format('DefaultEndpointsProtocol=https;AccountName={0};AccountKey={1};EndpointSuffix={2}', variables('names').storage, listKeys('storage', '2023-05-01').keys[0].value, environment().suffixes.storage), 'APPLICATIONINSIGHTS_CONNECTION_STRING', reference('appi').ConnectionString), createObject('TENANT_ID', parameters('tenantId'), 'SP_SITE_HOSTNAME', variables('siteHost'), 'SP_SITE_PATH', variables('sitePath'), 'CONTROL_LIST_NAME', parameters('controlListName'), 'CONTROL_LIST_EMAIL_COLUMN', parameters('controlListEmailColumn'), 'ATTACHMENTS_LIBRARY', parameters('attachmentsLibrary'), 'WEBHOOK_BASE_URL', format('https://{0}', reference('func').defaultHostName), 'WEBHOOK_SECRET', format('{0}{1}{2}', uniqueString(listKeys('storage', '2023-05-01').keys[0].value, 'a'), uniqueString(listKeys('storage', '2023-05-01').keys[0].value, 'b'), uniqueString(listKeys('storage', '2023-05-01').keys[0].value, 'c')), 'WEBHOOK_FUNCTION_KEY', format('{0}{1}{2}', uniqueString(listKeys('storage', '2023-05-01').keys[0].value, 'k1'), uniqueString(listKeys('storage', '2023-05-01').keys[0].value, 'k2'), uniqueString(listKeys('storage', '2023-05-01').keys[0].value, 'k3')), 'SETUP_KEY', format('{0}{1}{2}', uniqueString(listKeys('storage', '2023-05-01').keys[0].value, 's1'), uniqueString(listKeys('storage', '2023-05-01').keys[0].value, 's2'), uniqueString(listKeys('storage', '2023-05-01').keys[0].value, 's3')), 'FUNCTION_APP_NAME', variables('names').func, 'TEMPLATE_VERSION', variables('$fxv#2').tag, 'CONFIG_LIST_NAME', parameters('configListName'), 'INTERNAL_DOMAINS', parameters('internalDomains'), 'ALLOWED_EMAIL_DOMAINS', parameters('allowedEmailDomains'), 'ALLOWED_CALLER_GROUP', parameters('allowedCallerGroup'), 'SPFX_ALLOWED_ORIGIN', format('https://{0}', variables('siteHost')), 'API_AUDIENCE', parameters('apiAudience'), 'EXCHANGE_SCOPE_GROUP', parameters('exchangeScopeGroup'), 'AZURE_OPENAI_ENDPOINT', reference('aoai').endpoint, 'AZURE_OPENAI_DEPLOYMENT', parameters('modelDeploymentName')), if(empty(parameters('allowedAgentGroup')), createObject(), createObject('ALLOWED_AGENT_GROUP', parameters('allowedAgentGroup'))), if(empty(parameters('exchangeAgentGroup')), createObject(), createObject('EXCHANGE_AGENT_GROUP', parameters('exchangeAgentGroup'))))]",
+      "dependsOn": [
+        "aoai",
+        "appi",
+        "func",
+        "storage"
+      ]
+    },
+    "openAiUser": {
+      "type": "Microsoft.Authorization/roleAssignments",
+      "apiVersion": "2022-04-01",
+      "scope": "[resourceId('Microsoft.CognitiveServices/accounts', variables('names').aoai)]",
+      "name": "[guid(resourceId('Microsoft.CognitiveServices/accounts', variables('names').aoai), resourceId('Microsoft.Web/sites', variables('names').func), '5e0bd9bd-7b93-4f28-af87-19fc36ad61bd')]",
+      "properties": {
+        "principalId": "[reference('func', '2024-04-01', 'full').identity.principalId]",
+        "principalType": "ServicePrincipal",
+        "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '5e0bd9bd-7b93-4f28-af87-19fc36ad61bd')]"
+      },
+      "dependsOn": [
+        "aoai",
+        "func"
+      ]
+    },
+    "wait": {
+      "type": "Microsoft.Resources/deploymentScripts",
+      "apiVersion": "2023-08-01",
+      "name": "wait-for-identities",
+      "location": "[parameters('location')]",
+      "kind": "AzureCLI",
+      "tags": "[variables('tags')]",
+      "properties": {
+        "azCliVersion": "2.63.0",
+        "retentionInterval": "PT1H",
+        "timeout": "PT10M",
+        "cleanupPreference": "Always",
+        "scriptContent": "sleep 90"
+      },
+      "dependsOn": [
+        "func",
+        "siteGranter"
+      ]
+    },
+    "graphSp": {
+      "existing": true,
+      "import": "microsoftGraphV1",
+      "type": "Microsoft.Graph/servicePrincipals@v1.0",
+      "properties": {
+        "appId": "00000003-0000-0000-c000-000000000000"
+      }
+    },
+    "exchangeSp": {
+      "existing": true,
+      "import": "microsoftGraphV1",
+      "type": "Microsoft.Graph/servicePrincipals@v1.0",
+      "properties": {
+        "appId": "00000002-0000-0ff1-ce00-000000000000"
+      }
+    },
+    "appSitesSelected": {
+      "import": "microsoftGraphV1",
+      "type": "Microsoft.Graph/appRoleAssignedTo@v1.0",
+      "properties": {
+        "principalId": "[reference('func', '2024-04-01', 'full').identity.principalId]",
+        "resourceId": "[reference('graphSp').id]",
+        "appRoleId": "883ea226-0bf2-4a8f-9f9d-92c9162a727d"
+      },
+      "dependsOn": [
+        "func",
+        "graphSp",
+        "wait"
+      ]
+    },
+    "appExchange": {
+      "import": "microsoftGraphV1",
+      "type": "Microsoft.Graph/appRoleAssignedTo@v1.0",
+      "properties": {
+        "principalId": "[reference('func', '2024-04-01', 'full').identity.principalId]",
+        "resourceId": "[reference('exchangeSp').id]",
+        "appRoleId": "dc50a0fb-09a3-484d-be87-e023b12c6440"
+      },
+      "dependsOn": [
+        "exchangeSp",
+        "func",
+        "wait"
+      ]
+    },
+    "siteGranter": {
+      "type": "Microsoft.ManagedIdentity/userAssignedIdentities",
+      "apiVersion": "2023-01-31",
+      "name": "[format('id-{0}-sitegranter-{1}', parameters('appName'), variables('suffix'))]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('tags')]"
+    },
+    "granterSites": {
+      "import": "microsoftGraphV1",
+      "type": "Microsoft.Graph/appRoleAssignedTo@v1.0",
+      "properties": {
+        "principalId": "[reference('siteGranter').principalId]",
+        "resourceId": "[reference('graphSp').id]",
+        "appRoleId": "a82116e5-55eb-4c41-a434-62fe8a61c773"
+      },
+      "dependsOn": [
+        "graphSp",
+        "siteGranter",
+        "wait"
+      ]
+    },
+    "granterRoles": {
+      "import": "microsoftGraphV1",
+      "type": "Microsoft.Graph/appRoleAssignedTo@v1.0",
+      "properties": {
+        "principalId": "[reference('siteGranter').principalId]",
+        "resourceId": "[reference('graphSp').id]",
+        "appRoleId": "06b708a9-e830-4db3-a914-8e69da51d44f"
+      },
+      "dependsOn": [
+        "graphSp",
+        "siteGranter",
+        "wait"
+      ]
+    },
+    "granterRead": {
+      "import": "microsoftGraphV1",
+      "type": "Microsoft.Graph/appRoleAssignedTo@v1.0",
+      "properties": {
+        "principalId": "[reference('siteGranter').principalId]",
+        "resourceId": "[reference('graphSp').id]",
+        "appRoleId": "9a5d68dd-52b0-4cc2-bd40-abcf44ac3a30"
+      },
+      "dependsOn": [
+        "graphSp",
+        "siteGranter",
+        "wait"
+      ]
+    },
+    "siteGrant": {
+      "type": "Microsoft.Resources/deploymentScripts",
+      "apiVersion": "2023-08-01",
+      "name": "grant-site-access",
+      "location": "[parameters('location')]",
+      "kind": "AzureCLI",
+      "tags": "[variables('tags')]",
+      "identity": {
+        "type": "UserAssigned",
+        "userAssignedIdentities": {
+          "[format('{0}', resourceId('Microsoft.ManagedIdentity/userAssignedIdentities', format('id-{0}-sitegranter-{1}', parameters('appName'), variables('suffix'))))]": {}
+        }
+      },
+      "properties": {
+        "azCliVersion": "2.63.0",
+        "retentionInterval": "PT1H",
+        "timeout": "PT45M",
+        "cleanupPreference": "Always",
+        "environmentVariables": [
+          {
+            "name": "GRANT_CLIENT_ID",
+            "value": "[reference('siteGranter').clientId]"
+          },
+          {
+            "name": "APP_OBJECT_ID",
+            "value": "[reference('func', '2024-04-01', 'full').identity.principalId]"
+          },
+          {
+            "name": "APP_NAME",
+            "value": "[variables('names').func]"
+          },
+          {
+            "name": "SITE_URL",
+            "value": "[parameters('siteUrl')]"
+          },
+          {
+            "name": "SITE_ROLE",
+            "value": "[parameters('siteRole')]"
+          },
+          {
+            "name": "ARRW_ROLE",
+            "value": "06b708a9-e830-4db3-a914-8e69da51d44f"
+          }
+        ],
+        "scriptContent": "[variables('$fxv#3')]"
+      },
+      "dependsOn": [
+        "appSitesSelected",
+        "func",
+        "granterRead",
+        "granterRoles",
+        "granterSites",
+        "siteGranter"
+      ]
+    },
+    "code": {
+      "type": "Microsoft.Web/sites/extensions",
+      "apiVersion": "2024-04-01",
+      "name": "[format('{0}/{1}', variables('names').func, 'onedeploy')]",
+      "properties": {
+        "packageUri": "[parameters('packageUri')]",
+        "remoteBuild": false
+      },
+      "dependsOn": [
+        "appExchange",
+        "func",
+        "openAiUser",
+        "settings",
+        "siteGrant"
+      ]
+    },
+    "webhookKey": {
+      "type": "Microsoft.Web/sites/host/functionKeys",
+      "apiVersion": "2023-12-01",
+      "name": "[format('{0}/default/graphwebhook', variables('names').func)]",
+      "properties": {
+        "value": "[format('{0}{1}{2}', uniqueString(listKeys('storage', '2023-05-01').keys[0].value, 'k1'), uniqueString(listKeys('storage', '2023-05-01').keys[0].value, 'k2'), uniqueString(listKeys('storage', '2023-05-01').keys[0].value, 'k3'))]"
+      },
+      "dependsOn": [
+        "code",
+        "func",
+        "storage"
+      ]
+    },
+    "setupKey": {
+      "type": "Microsoft.Web/sites/host/functionKeys",
+      "apiVersion": "2023-12-01",
+      "name": "[format('{0}/default/setup', variables('names').func)]",
+      "properties": {
+        "value": "[format('{0}{1}{2}', uniqueString(listKeys('storage', '2023-05-01').keys[0].value, 's1'), uniqueString(listKeys('storage', '2023-05-01').keys[0].value, 's2'), uniqueString(listKeys('storage', '2023-05-01').keys[0].value, 's3'))]"
+      },
+      "dependsOn": [
+        "code",
+        "func",
+        "storage"
+      ]
+    },
+    "alerts": {
+      "condition": "[not(empty(parameters('alertEmail')))]",
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "alerts",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "location": {
+            "value": "[parameters('location')]"
+          },
+          "appInsightsName": {
+            "value": "[variables('names').appi]"
+          },
+          "namePrefix": {
+            "value": "[format('{0}-{1}', parameters('appName'), variables('suffix'))]"
+          },
+          "alertEmail": {
+            "value": "[parameters('alertEmail')]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.49.2.45890",
+              "templateHash": "13621259550363584976"
+            }
+          },
+          "parameters": {
+            "location": {
+              "type": "string",
+              "defaultValue": "[resourceGroup().location]"
+            },
+            "appInsightsName": {
+              "type": "string"
+            },
+            "namePrefix": {
+              "type": "string"
+            },
+            "alertEmail": {
+              "type": "string",
+              "metadata": {
+                "description": "Email address that receives failure alerts."
+              }
+            }
+          },
+          "resources": [
+            {
+              "type": "Microsoft.Insights/actionGroups",
+              "apiVersion": "2023-01-01",
+              "name": "[format('ag-{0}', parameters('namePrefix'))]",
+              "location": "Global",
+              "properties": {
+                "groupShortName": "CaseMailAlrt",
+                "enabled": true,
+                "emailReceivers": [
+                  {
+                    "name": "PrimaryAlertEmail",
+                    "emailAddress": "[parameters('alertEmail')]",
+                    "useCommonAlertSchema": true
+                  }
+                ]
+              }
+            },
+            {
+              "type": "Microsoft.Insights/scheduledQueryRules",
+              "apiVersion": "2023-03-15-preview",
+              "name": "[format('alert-{0}-function-failures', parameters('namePrefix'))]",
+              "location": "[parameters('location')]",
+              "properties": {
+                "displayName": "Case Mail Automation - Function Execution Failures",
+                "description": "Fires when a function logs an exception or a failed invocation in Application Insights.",
+                "enabled": true,
+                "severity": 2,
+                "evaluationFrequency": "PT5M",
+                "windowSize": "PT5M",
+                "scopes": [
+                  "[resourceId('Microsoft.Insights/components', parameters('appInsightsName'))]"
+                ],
+                "criteria": {
+                  "allOf": [
+                    {
+                      "query": "            union exceptions, (requests | where success == false and toint(resultCode) >= 500)\n            | where operation_Name in (\"ReadMail\", \"ManageMailbox\", \"RenewSubscriptions\", \"AssignCases\", \"AutoMerge\", \"DraftReply\", \"RegenerateDraft\", \"MailboxAccess\")\n          ",
+                      "timeAggregation": "Count",
+                      "operator": "GreaterThan",
+                      "threshold": 0,
+                      "failingPeriods": {
+                        "numberOfEvaluationPeriods": 1,
+                        "minFailingPeriodsToAlert": 1
+                      }
+                    }
+                  ]
+                },
+                "actions": {
+                  "actionGroups": [
+                    "[resourceId('Microsoft.Insights/actionGroups', format('ag-{0}', parameters('namePrefix')))]"
+                  ]
+                }
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Insights/actionGroups', format('ag-{0}', parameters('namePrefix')))]"
+              ]
+            }
+          ]
+        }
+      },
+      "dependsOn": [
+        "appi"
+      ]
+    }
+  },
+  "outputs": {
+    "apiBaseUrl": {
+      "type": "string",
+      "value": "[format('https://{0}/api', reference('func').defaultHostName)]"
+    },
+    "setupCheckUrl": {
+      "type": "string",
+      "value": "[format('https://{0}/api/setup/check', reference('func').defaultHostName)]"
+    },
+    "functionAppName": {
+      "type": "string",
+      "value": "[variables('names').func]"
+    },
+    "functionAppResourceId": {
+      "type": "string",
+      "value": "[resourceId('Microsoft.Web/sites', variables('names').func)]"
+    },
+    "grantTo": {
+      "type": "string",
+      "metadata": {
+        "description": "Object ID of the Function App identity: the installer page and the admin scripts grant it access."
+      },
+      "value": "[reference('func', '2024-04-01', 'full').identity.principalId]"
+    },
+    "managedIdentityObjectId": {
+      "type": "string",
+      "value": "[reference('func', '2024-04-01', 'full').identity.principalId]"
+    },
+    "templateVersion": {
+      "type": "string",
+      "value": "[variables('$fxv#4').tag]"
+    },
+    "permissions": {
+      "type": "string",
+      "value": "Granted by this template: Microsoft Graph Sites.Selected plus write on the one SharePoint site you gave, Exchange.ManageAsApp, and Cognitive Services OpenAI User on the AI account. Mail is read only through the Exchange mailbox scope (docs/TEMPLATE.md step C); no mail permission is granted in Entra."
+    },
+    "nextSteps": {
+      "type": "string",
+      "value": "Wait 5 to 10 minutes. The app then checks SharePoint, every list and column and the AI model, and saves its addresses and function key in the config list; the azureSetup row with stage done appears last."
+    }
+  }
+}
