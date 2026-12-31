@@ -4,6 +4,8 @@ Version `v1.0.1`. This guide says what the SPFx web part must do to install and 
 gives a ready prompt for an AI coding agent. The details of every API call are in [SPFX-API.md](SPFX-API.md); the button code is in
 [SPFX-DEPLOY-HANDOVER.md](SPFX-DEPLOY-HANDOVER.md).
 
+**What the backend does by itself** (mail to case, AI summary, AI reply draft, duplicate cases, round-robin) and how to tell each part works: read [HOW-IT-WORKS.md](HOW-IT-WORKS.md). Give it to the agent together with this guide.
+
 ## 1. The links
 
 | What | URL |
@@ -11,6 +13,7 @@ gives a ready prompt for an AI coding agent. The details of every API call are i
 | Setup page (the **Azure setup** button opens this) | `https://veeleadgit.github.io/Case-Management/installer/?site=<site address>&tenant=<tenant id>` |
 | Repository | `https://github.com/VeeleadGit/Case-Management` |
 | This guide | `https://github.com/VeeleadGit/Case-Management/blob/main/docs/SPFX-AGENT-GUIDE.md` |
+| How the AI, mail and round-robin work, and how to check them | `https://github.com/VeeleadGit/Case-Management/blob/main/docs/HOW-IT-WORKS.md` |
 | API reference | `https://github.com/VeeleadGit/Case-Management/blob/main/docs/SPFX-API.md` |
 | Button code and the rows the backend writes | `https://github.com/VeeleadGit/Case-Management/blob/main/docs/SPFX-DEPLOY-HANDOVER.md` |
 
@@ -62,7 +65,8 @@ A new mailbox needs one row in `SharedMailboxAddress` with `SiteAddress` set to 
 | G | A manager in the web part | Press **Add** for the mailbox (`manage-mailbox`). `202 pending-access` means Exchange and Graph have not finished (up to 2 hours); the backend retries every 15 minutes by itself | Automatic after F |
 | H | A site admin | Round-robin only: set `DispatcherMode` to `azure` in `CMSettings` (section 7) | Manual, when wanted |
 
-Step E and F cannot be automated by the setup page: the "read only these mailboxes" limit lives in Exchange. Say so on the "Connected" screen.
+Step E and F cannot be automated by the setup page: the "read only these mailboxes" limit lives in Exchange, and the page and backend deliberately have no Exchange admin rights. Say so on the "Connected" screen.
+**Connected does not mean mail is flowing.** From v1.0.1 the page shows Connected once SharePoint, the lists and the AI model pass; mail access is only a warning until steps E to G are done.
 
 ## 6. The setup page: what SPFx must do
 
@@ -163,11 +167,12 @@ Report to the backend owner: any message the setup page shows, the exact time, a
 Copy everything in the block below into the agent that works in the SPFx repository.
 
 ```text
-You are working in the SPFx solution (the "case management" web part). Your job is to add the Azure setup button, the connection status, and the calls to the Azure backend. Read these three files first, in this order, from the public repository
+You are working in the SPFx solution (the "case management" web part). Your job is to add the Azure setup button, the connection status, and the calls to the Azure backend. Read these four files first, in this order, from the public repository
 https://github.com/VeeleadGit/Case-Management (branch main):
   1. docs/SPFX-AGENT-GUIDE.md   (what to build and who does what)
   2. docs/SPFX-DEPLOY-HANDOVER.md   (button code and the CMConfig rows)
   3. docs/SPFX-API.md   (every API call, SharePoint structure, settings)
+  4. docs/HOW-IT-WORKS.md   (what the backend does by itself: mail, AI summary and draft, duplicates, round-robin, and how to check each)
 Do not guess anything those files state. If they disagree with the code you see, stop and tell me.
 
 WHAT TO BUILD
